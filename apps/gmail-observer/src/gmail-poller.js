@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PaymentObserverClient } from '@youpi/observer-sdk';
 import { getObserverToken } from '@youpi/common';
-import { BankEmailParser, redactSensitiveData, isAuthorizedBankEmailSender } from './parser.js';
+import { BankEmailParser, redactSensitiveData, isAuthorizedBankEmailSender, AUTHORIZED_BANK_EMAIL_DOMAINS } from './parser.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -80,6 +80,10 @@ export class GmailPoller {
     this.cachedAccessToken = null;
     this.tokenExpiresAt = 0;
     this.processedMessageIds = new Set();
+    // Messages rejected by deterministic local checks (untrusted sender, not a credit). They are
+    // kept in memory only, so a restart re-evaluates them, but a running poller does not download
+    // the same marketing mail again every cycle.
+    this.rejectedMessageIds = new Set();
     this.loadProcessedIdsFromDisk();
 
     // Boot lifecycle & health status
@@ -262,6 +266,18 @@ export class GmailPoller {
     }
   }
 
+  rememberRejected(messageId) {
+    if (!messageId) return;
+    this.rejectedMessageIds.add(messageId);
+    if (this.rejectedMessageIds.size > 5000) {
+      this.rejectedMessageIds.delete(this.rejectedMessageIds.values().next().value);
+    }
+  }
+
+  isKnownMessage(messageId) {
+    return this.processedMessageIds.has(messageId) || this.rejectedMessageIds.has(messageId);
+  }
+
   /**
    * Ingests an email directly (e.g. from webhook, push notification, or manual poll).
    * Fails closed if no receivingAccountId is configured (dynamic account guessing is prohibited).
@@ -285,6 +301,7 @@ export class GmailPoller {
     // Treat email as untrusted input: Validate official bank sender domain (Spoof protection)
     if (email.from && !isAuthorizedBankEmailSender(email.from)) {
       console.warn(`[Gmail Observer] Rejected untrusted sender domain: ${redactSensitiveData(sender)} (Spoof protection)`);
+      this.rememberRejected(messageId);
       return { accepted: false, rejected: true, reason: 'UNAUTHORIZED_SENDER_DOMAIN' };
     }
 
@@ -296,6 +313,7 @@ export class GmailPoller {
     // Malformed or non-credit handling
     if (!parsed || !parsed.amountPaise) {
       console.warn(`[Gmail Observer] Ignoring message from ${redactSensitiveData(sender)}: non-credit or malformed amount.`);
+      this.rememberRejected(messageId);
       return { accepted: false, rejected: true, reason: 'MALFORMED_OR_NON_CREDIT' };
     }
 
@@ -380,7 +398,9 @@ export class GmailPoller {
       if (!accessToken) return;
 
       // Strict bank transaction alert filter (read-only search)
-      const query = encodeURIComponent('from:(bank.in OR hdfcbank.net OR hdfcbank.com OR icicibank.com OR sbi.co.in OR axisbank.com OR kotak.com) OR (credit OR credited OR received OR upi OR deposit OR alert OR update)');
+      // Search the trusted sender domains (the same list processEmail enforces, so Paytm is always
+      // included) plus any message that looks like a credit alert.
+      const query = encodeURIComponent(`from:(${AUTHORIZED_BANK_EMAIL_DOMAINS.join(' OR ')}) OR (credit OR credited OR received OR upi OR deposit OR alert OR update)`);
 
       let pageToken = this.nextCatchUpPageToken || null;
       let pagesFetched = 0;
@@ -421,14 +441,14 @@ export class GmailPoller {
           const wasBootLookback = this.lastTopMessageId === null;
           this.lastTopMessageId = currentTopId;
 
-          const unseenOnPage1 = messages.filter(m => !this.processedMessageIds.has(m.id));
+          const unseenOnPage1 = messages.filter(m => !this.isKnownMessage(m.id));
           // If top message hasn't changed, all messages on page 1 are seen, and not in boot lookback or ongoing catch-up, stop early
           if (isSameTop && unseenOnPage1.length === 0 && !this.nextCatchUpPageToken && !wasBootLookback) {
             break;
           }
         }
 
-        const unseenMessages = messages.filter(m => !this.processedMessageIds.has(m.id));
+        const unseenMessages = messages.filter(m => !this.isKnownMessage(m.id));
         if (unseenMessages.length > 0) {
           await Promise.allSettled(unseenMessages.map(async (m) => {
             try {
