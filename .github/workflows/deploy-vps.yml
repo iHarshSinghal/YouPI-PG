@@ -10,8 +10,10 @@ name: Deploy to VPS
 #   VPS_USER         SSH user
 #   VPS_PASSWORD     SSH password
 #   VPS_PATH         absolute remote directory, e.g. /home/ubuntu/youpi-pg
-#   VPS_KNOWN_HOSTS  output of `ssh-keyscan -p <port> <host>` (pins the server host key)
 # Optional:
+#   VPS_KNOWN_HOSTS  output of `ssh-keyscan -p <port> <host>` (pins the server host key).
+#                    RECOMMENDED. When unset, the host key is NOT verified, so the SSH
+#                    password could be sent to an impostor (man-in-the-middle).
 #   VPS_PORT         SSH port (secret, defaults to 22)
 # Optional repository variable:
 #   VPS_RESTART_COMMAND  command run on the VPS after the sync, e.g.
@@ -73,7 +75,7 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
-          for v in VPS_HOST VPS_USER VPS_PASSWORD VPS_PATH VPS_KNOWN_HOSTS; do
+          for v in VPS_HOST VPS_USER VPS_PASSWORD VPS_PATH; do
             if [ -z "${!v}" ]; then echo "::error::Missing required secret $v"; exit 1; fi
           done
           # Refuse obviously dangerous destinations: sync deletes anything not in the repo.
@@ -82,15 +84,19 @@ jobs:
           fi
 
           umask 077
-          KNOWN_HOSTS_FILE="$RUNNER_TEMP/known_hosts"
-          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$KNOWN_HOSTS_FILE"
+          if [ -n "$VPS_KNOWN_HOSTS" ]; then
+            KNOWN_HOSTS_FILE="$RUNNER_TEMP/known_hosts"
+            printf '%s\n' "$VPS_KNOWN_HOSTS" > "$KNOWN_HOSTS_FILE"
+            export RCLONE_CONFIG_VPS_KNOWN_HOSTS_FILE="$KNOWN_HOSTS_FILE"
+          else
+            echo "::warning::VPS_KNOWN_HOSTS is not set: the VPS host key is NOT verified. Set it to protect the SSH password from man-in-the-middle attacks."
+          fi
 
           # rclone reads the remote definition from environment variables; no config file.
           export RCLONE_CONFIG_VPS_TYPE=sftp
           export RCLONE_CONFIG_VPS_HOST="$VPS_HOST"
           export RCLONE_CONFIG_VPS_USER="$VPS_USER"
           export RCLONE_CONFIG_VPS_PORT="${VPS_PORT:-22}"
-          export RCLONE_CONFIG_VPS_KNOWN_HOSTS_FILE="$KNOWN_HOSTS_FILE"
           RCLONE_CONFIG_VPS_PASS="$(rclone obscure "$VPS_PASSWORD")"
           export RCLONE_CONFIG_VPS_PASS
 
@@ -130,9 +136,14 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$RUNNER_TEMP/known_hosts"
+          if [ -n "$VPS_KNOWN_HOSTS" ]; then
+            printf '%s\n' "$VPS_KNOWN_HOSTS" > "$RUNNER_TEMP/known_hosts"
+            HOSTKEY_OPTS=(-o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$RUNNER_TEMP/known_hosts")
+          else
+            echo "::warning::VPS_KNOWN_HOSTS is not set: the VPS host key is NOT verified."
+            HOSTKEY_OPTS=(-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null)
+          fi
           sshpass -e ssh -p "${VPS_PORT:-22}" \
-            -o StrictHostKeyChecking=yes \
-            -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" \
+            "${HOSTKEY_OPTS[@]}" \
             -o PubkeyAuthentication=no \
             "${VPS_USER}@${VPS_HOST}" "$RESTART_COMMAND"
