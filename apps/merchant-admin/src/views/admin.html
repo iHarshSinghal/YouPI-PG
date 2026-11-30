@@ -1582,7 +1582,7 @@
                     <div style="display:flex; gap:0.4rem;">
                       <input id="settingDisplayApiKey" type="text" readonly style="width:100%; font-family:monospace; font-size:0.8rem; background:var(--bg-main);" placeholder="Click Rotate to generate" />
                       <button type="button" class="btn btn-secondary" onclick="copyMerchantApiKey()" style="padding:0.3rem 0.6rem; font-size:0.75rem;" title="Copy API Key">📋</button>
-                      <button type="button" class="btn btn-secondary" onclick="rotateMerchantApiKey()" style="padding:0.3rem 0.6rem; font-size:0.75rem;" title="Rotate / Generate New Key">🔄</button>
+                      <button type="button" class="btn btn-secondary" onclick="rotateSelectedMerchantApiKey()" style="padding:0.3rem 0.6rem; font-size:0.75rem;" title="Rotate / Generate New Key">🔄</button>
                     </div>
                   </div>
                 </div>
@@ -8019,7 +8019,7 @@
       }
     }
 
-    async function rotateMerchantApiKey() {
+    async function rotateSelectedMerchantApiKey() {
       if (!confirm('Are you sure you want to rotate this merchant API key? Existing integrations using the old key will need to be updated.')) return;
       try {
         const res = await fetch(`${API_BASE}/api/v1/admin/merchants/${encodeURIComponent(currentMerchantId)}/rotate-key`, {
