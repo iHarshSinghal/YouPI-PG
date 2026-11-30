@@ -152,8 +152,9 @@ volume; back it up regularly
 `node_modules` are excluded, so they are neither uploaded nor deleted.
 
 Repository secrets: `VPS_HOST`, `VPS_USER`, `VPS_PASSWORD`, `VPS_PATH` (absolute, e.g.
-`/home/ubuntu/youpi-pg`), `VPS_KNOWN_HOSTS` (output of `ssh-keyscan -p 22 <host>`), and
-optionally `VPS_PORT`. Optional repository variable `VPS_RESTART_COMMAND` runs after the sync,
+`/home/ubuntu/youpi-pg`), and optionally `VPS_PORT` and `VPS_KNOWN_HOSTS` (output of
+`ssh-keyscan -p 22 <host>`). Setting `VPS_KNOWN_HOSTS` is strongly recommended: without it the
+host key is not verified and the SSH password could be sent to an impostor. Optional repository variable `VPS_RESTART_COMMAND` runs after the sync,
 for example:
 
 ```bash
