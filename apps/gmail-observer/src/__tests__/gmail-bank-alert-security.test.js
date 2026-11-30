@@ -60,12 +60,17 @@ describe('Gmail Bank Alert Security & Verification Suite', () => {
       assert.equal(isAuthorizedBankEmailSender('alerts@sbi.co.in'), true);
       assert.equal(isAuthorizedBankEmailSender('alerts@axisbank.com'), true);
       assert.equal(isAuthorizedBankEmailSender('alerts@kotak.com'), true);
+      assert.equal(isAuthorizedBankEmailSender('no-reply@paytm.com'), true);
+      assert.equal(isAuthorizedBankEmailSender('Paytm <no-reply@paytm.com>'), true);
+      assert.equal(isAuthorizedBankEmailSender('alerts@paytmbank.com'), true);
       assert.equal(isAuthorizedBankEmailSender('TEST'), true);
 
       // Untrusted spoofing attempts:
       assert.equal(isAuthorizedBankEmailSender('attacker@gmail.com'), false);
       assert.equal(isAuthorizedBankEmailSender('fake-hdfc@yahoo.com'), false);
       assert.equal(isAuthorizedBankEmailSender('scammer@phishing-bank.org'), false);
+      assert.equal(isAuthorizedBankEmailSender('no-reply@paytm.com.attacker.test'), false);
+      assert.equal(isAuthorizedBankEmailSender('no-reply@notpaytm.com'), false);
       assert.equal(isAuthorizedBankEmailSender(''), false);
     });
   });

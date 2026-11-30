@@ -11,7 +11,11 @@ export const AUTHORIZED_BANK_EMAIL_DOMAINS = [
   'icicibank.com',
   'sbi.co.in',
   'axisbank.com',
-  'kotak.com'
+  'kotak.com',
+  // Paytm: payment/settlement alert mail is sent from no-reply@paytm.com (signed-by paytm.com).
+  // Both domains are also on the verification pipeline's list and in docs/OBSERVERS_SETUP.md.
+  'paytm.com',
+  'paytmbank.com'
 ];
 
 /**
