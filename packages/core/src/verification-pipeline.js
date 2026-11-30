@@ -8,6 +8,7 @@ import {
   normalizeMobile
 } from '@youpi/common';
 import { extractIntelligentAmount } from './bank-sms-parser.js';
+import { extractPaytmOrderReference } from './bank-email-parser.js';
 import { ObservationNormalizer } from './normalizer.js';
 
 /**
@@ -537,6 +538,9 @@ export class PaymentVerificationPipeline {
         rawText.match(/UPI\/CR\/([a-zA-Z0-9\-_]+)/i);
       if (generalRefMatch && generalRefMatch[1]) {
         bankRef = generalRefMatch[1].trim();
+      } else {
+        // Paytm for Business emails identify the payment by `Order ID`, and have no UTR.
+        bankRef = extractPaytmOrderReference(rawText, sender) || bankRef;
       }
     }
 
