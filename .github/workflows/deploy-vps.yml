@@ -1,0 +1,138 @@
+name: Deploy to VPS
+
+# Syncs the repository to the VPS over SFTP (rclone) after CI succeeds on main.
+# `rclone sync` makes the remote match the repo: it updates changed files and deletes
+# extra remote files. Anything matched by an exclude rule is never uploaded AND never
+# deleted on the remote, so `.env`, `data/` and other server-only state stay untouched.
+#
+# Required repository secrets:
+#   VPS_HOST         hostname or IP of the VPS
+#   VPS_USER         SSH user
+#   VPS_PASSWORD     SSH password
+#   VPS_PATH         absolute remote directory, e.g. /home/ubuntu/youpi-pg
+#   VPS_KNOWN_HOSTS  output of `ssh-keyscan -p <port> <host>` (pins the server host key)
+# Optional:
+#   VPS_PORT         SSH port (secret, defaults to 22)
+# Optional repository variable:
+#   VPS_RESTART_COMMAND  command run on the VPS after the sync, e.g.
+#     cd /home/ubuntu/youpi-pg && docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+#   Leave it unset to only sync files.
+
+on:
+  workflow_run:
+    workflows: ['CI & Security Scan']
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Dry run: list what would change without touching the VPS'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# Never run two deploys at once, and never cancel one that is mid-sync.
+concurrency:
+  group: deploy-vps
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Sync to VPS
+    runs-on: ubuntu-latest
+    # Deploy only a green CI run on main, or a manual run.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.event == 'push')
+    environment: production
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+
+      - name: Install rclone and sshpass
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq rclone sshpass
+
+      - name: Sync files to VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PASSWORD: ${{ secrets.VPS_PASSWORD }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_PATH: ${{ secrets.VPS_PATH }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          for v in VPS_HOST VPS_USER VPS_PASSWORD VPS_PATH VPS_KNOWN_HOSTS; do
+            if [ -z "${!v}" ]; then echo "::error::Missing required secret $v"; exit 1; fi
+          done
+          # Refuse obviously dangerous destinations: sync deletes anything not in the repo.
+          if [ "$VPS_PATH" = "/" ] || [ "$(echo "$VPS_PATH" | tr -cd '/' | wc -c)" -lt 2 ]; then
+            echo "::error::VPS_PATH '$VPS_PATH' is too shallow for a deleting sync"; exit 1
+          fi
+
+          umask 077
+          KNOWN_HOSTS_FILE="$RUNNER_TEMP/known_hosts"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$KNOWN_HOSTS_FILE"
+
+          # rclone reads the remote definition from environment variables; no config file.
+          export RCLONE_CONFIG_VPS_TYPE=sftp
+          export RCLONE_CONFIG_VPS_HOST="$VPS_HOST"
+          export RCLONE_CONFIG_VPS_USER="$VPS_USER"
+          export RCLONE_CONFIG_VPS_PORT="${VPS_PORT:-22}"
+          export RCLONE_CONFIG_VPS_KNOWN_HOSTS_FILE="$KNOWN_HOSTS_FILE"
+          RCLONE_CONFIG_VPS_PASS="$(rclone obscure "$VPS_PASSWORD")"
+          export RCLONE_CONFIG_VPS_PASS
+
+          # Excluded paths are protected on the remote: rclone neither uploads nor deletes them.
+          cat > "$RUNNER_TEMP/filter.txt" <<'FILTER'
+          - .git/**
+          - .github/**
+          - node_modules/**
+          - .env
+          - .env.*
+          + .env.example
+          - data/**
+          - **/.secrets/**
+          - *.sqlite
+          - *.sqlite-*
+          - *.db
+          - *.tgz
+          - *.log
+          FILTER
+          sed -i 's/^[[:space:]]*//' "$RUNNER_TEMP/filter.txt"
+
+          ARGS=(--filter-from "$RUNNER_TEMP/filter.txt" --checksum --create-empty-src-dirs \
+                --transfers 8 --stats-one-line --stats 10s -v)
+          if [ "${DRY_RUN:-false}" = "true" ]; then ARGS+=(--dry-run); echo "DRY RUN: no changes will be made"; fi
+
+          rclone sync ./ "vps:${VPS_PATH}" "${ARGS[@]}"
+
+      - name: Restart services on VPS
+        if: ${{ vars.VPS_RESTART_COMMAND != '' && inputs.dry_run != true }}
+        env:
+          SSHPASS: ${{ secrets.VPS_PASSWORD }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          RESTART_COMMAND: ${{ vars.VPS_RESTART_COMMAND }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$RUNNER_TEMP/known_hosts"
+          sshpass -e ssh -p "${VPS_PORT:-22}" \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" \
+            -o PubkeyAuthentication=no \
+            "${VPS_USER}@${VPS_HOST}" "$RESTART_COMMAND"

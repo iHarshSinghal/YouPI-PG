@@ -142,3 +142,23 @@ or attach it to the compose network instead of `127.0.0.1`.
 Never proxy the Control Center (8090) publicly. SQLite lives in the `youpi-data`
 volume; back it up regularly
 (`docker run --rm -v youpi-data:/d -v $PWD:/b alpine tar czf /b/youpi-data.tgz -C /d .`).
+
+## Automated deploy from GitHub (rclone over SFTP)
+
+`.github/workflows/deploy-vps.yml` syncs the repo to the VPS after CI passes on `main`
+(or manually via **Actions → Deploy to VPS → Run workflow**, which defaults to a dry run).
+`rclone sync` updates changed files and **deletes remote files that are not in the repo**.
+`.env`, `.env.*` (except `.env.example`), `data/`, `.secrets/`, SQLite files, `.git` and
+`node_modules` are excluded, so they are neither uploaded nor deleted.
+
+Repository secrets: `VPS_HOST`, `VPS_USER`, `VPS_PASSWORD`, `VPS_PATH` (absolute, e.g.
+`/home/ubuntu/youpi-pg`), `VPS_KNOWN_HOSTS` (output of `ssh-keyscan -p 22 <host>`), and
+optionally `VPS_PORT`. Optional repository variable `VPS_RESTART_COMMAND` runs after the sync,
+for example:
+
+```bash
+cd /home/ubuntu/youpi-pg && docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+```
+
+Run a dry run first, and keep `VPS_PATH` pointed at a directory that only holds this project.
+Prefer SSH keys over passwords where you can.
