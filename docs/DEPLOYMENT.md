@@ -137,8 +137,10 @@ pay-admin.example.com { reverse_proxy 127.0.0.1:6001 }
 pay-gmail.example.com { reverse_proxy 127.0.0.1:6003 }
 ```
 
-If Caddy itself runs in Docker, use the host gateway (e.g. `host.docker.internal:7000`)
-or attach it to the compose network instead of `127.0.0.1`.
+If Caddy itself runs in Docker, proxy to `youpi-pg:<port>` as above. `docker-compose.prod.yml`
+already attaches the gateway to Caddy's network (default `app_network`); if yours is named
+differently, set `CADDY_NETWORK` in `.env` (see `docker inspect caddy`). The network must already
+exist, otherwise `docker compose up` fails with "network ... declared as external, but could not be found".
 Never proxy the Control Center (8090) publicly. SQLite lives in the `youpi-data`
 volume; back it up regularly
 (`docker run --rm -v youpi-data:/d -v $PWD:/b alpine tar czf /b/youpi-data.tgz -C /d .`).
