@@ -29,7 +29,13 @@ export function isPaytmEmailSender(sender) {
  */
 export function extractPaytmOrderReference(text, sender) {
   if (!isPaytmEmailSender(sender)) return undefined;
-  const match = String(text || '').match(/\border\s*id[:\s#]+([A-Za-z0-9]{10,35})\b/i);
+  // Tolerate raw HTML remnants: drop tags and treat &nbsp; as a space, so "Order&nbsp;ID:&nbsp;T26..."
+  // reads like "Order ID: T26...". The reference must contain a digit (so a word like "Information"
+  // after the label is never taken as a reference).
+  const clean = String(text || '')
+    .replace(/<[^<>]*>/g, ' ')
+    .replace(/&nbsp;|&#160;|&#xa0;|\u00a0/gi, ' ');
+  const match = clean.match(/\border\s*id[:\s#]+((?=[A-Za-z0-9]*\d)[A-Za-z0-9]{10,35})\b/i);
   return match ? match[1] : undefined;
 }
 
