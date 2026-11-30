@@ -3,6 +3,36 @@ import { extractIntelligentAmount } from './bank-sms-parser.js';
 
 export { extractIntelligentAmount };
 
+const PAYTM_EMAIL_DOMAINS = ['paytm.com', 'paytmbank.com'];
+
+/**
+ * True when the sender address belongs to Paytm's own mail domains (exact domain or a subdomain).
+ * Accepts either a bare address or a `Name <address>` header value.
+ * @param {string | undefined} sender
+ */
+export function isPaytmEmailSender(sender) {
+  const raw = String(sender || '').trim();
+  const angle = raw.match(/<([^<>]+)>/);
+  const address = (angle ? angle[1] : raw).trim().toLowerCase();
+  const domain = address.split('@')[1];
+  if (!domain) return false;
+  return PAYTM_EMAIL_DOMAINS.some(root => domain === root || domain.endsWith('.' + root));
+}
+
+/**
+ * Paytm for Business "Payment Received" emails carry no UTR; the unique transaction identifier is
+ * labelled `Order ID: T2611302207427993015728`. It is accepted as the payment reference ONLY for
+ * mail from Paytm's own domains, so an `Order ID` line in any other sender's mail is never trusted.
+ * @param {string} text
+ * @param {string | undefined} sender
+ * @returns {string | undefined}
+ */
+export function extractPaytmOrderReference(text, sender) {
+  if (!isPaytmEmailSender(sender)) return undefined;
+  const match = String(text || '').match(/\border\s*id[:\s#]+([A-Za-z0-9]{10,35})\b/i);
+  return match ? match[1] : undefined;
+}
+
 function trimTrailingPunctuation(str) {
   let s = String(str || '').trim();
   while (s.length > 0 && (s.endsWith('.') || s.endsWith(',') || s.endsWith(';'))) {
@@ -81,6 +111,8 @@ export class BankEmailParser {
         const d12Match = combinedText.match(/\b([0-9]{12})\b/);
         if (d12Match && d12Match[1]) {
           bankRef = d12Match[1].trim();
+        } else {
+          bankRef = extractPaytmOrderReference(combinedText, email.from);
         }
       }
     }
