@@ -2484,6 +2484,22 @@
       const uri = getUpiIntentUri();
       if (!uri) return;
       try {
+        // Inside the youpi.js modal this page is a cross-origin iframe, and browsers refuse to
+        // navigate a subframe to a custom scheme (upi://): the user sees "This content is
+        // blocked". Launch the link from the top-level browsing context instead. The tap is a
+        // user gesture, which top navigation from an iframe requires. `uri` is already
+        // restricted to upi://pay? by sanitizeUpiUri().
+        if (window.top !== window.self) {
+          const link = document.createElement('a');
+          link.href = uri;
+          link.target = '_top';
+          link.rel = 'noopener';
+          link.style.display = 'none';
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          return;
+        }
         window.location.assign(uri);
       } catch (err) {
         console.warn('Could not launch UPI intent:', err);
