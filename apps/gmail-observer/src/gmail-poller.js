@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PaymentObserverClient } from '@youpi/observer-sdk';
 import { getObserverToken } from '@youpi/common';
-import { BankEmailParser, redactSensitiveData, isAuthorizedBankEmailSender, AUTHORIZED_BANK_EMAIL_DOMAINS } from './parser.js';
+import { BankEmailParser, redactSensitiveData, isAuthorizedBankEmailSender, AUTHORIZED_BANK_EMAIL_DOMAINS, htmlToText } from './parser.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -34,7 +34,7 @@ function extractBodyFromGmailPayload(payload) {
       if (part.mimeType === mimeType && part.body?.data) {
         try {
           const text = Buffer.from(part.body.data, 'base64url').toString('utf8');
-          return mimeType === 'text/html' ? text.replace(/<[^>]+>/g, ' ') : text;
+          return mimeType === 'text/html' ? htmlToText(text) : text;
         } catch {}
       }
     }

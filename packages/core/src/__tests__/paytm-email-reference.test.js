@@ -42,6 +42,19 @@ describe('Paytm for Business email: Order ID as payment reference', () => {
     assert.equal(extractPaytmOrderReference('Order ID: SHORT', 'no-reply@paytm.com'), undefined);
   });
 
+  test('extractPaytmOrderReference tolerates HTML remnants and &nbsp; around the label', () => {
+    const html = '<td>Order&nbsp;ID:&nbsp;T2611302207427993015728</td>';
+    assert.equal(extractPaytmOrderReference(html, 'no-reply@paytm.com'), 'T2611302207427993015728');
+    assert.equal(extractPaytmOrderReference('Order <b>ID</b> : T2611302207427993015728', 'no-reply@paytm.com'), 'T2611302207427993015728');
+  });
+
+  test('extractPaytmOrderReference requires a digit and stays fast on hostile input', () => {
+    assert.equal(extractPaytmOrderReference('Order ID: Informational', 'no-reply@paytm.com'), undefined);
+    const started = Date.now();
+    extractPaytmOrderReference('<'.repeat(200_000), 'no-reply@paytm.com');
+    assert.ok(Date.now() - started < 1000);
+  });
+
   test('BankEmailParser takes the Order ID as reference for the real Paytm email', () => {
     const parsed = BankEmailParser.parse({ from: 'no-reply@paytm.com', subject: SUBJECT, body: BODY });
     assert.ok(parsed);

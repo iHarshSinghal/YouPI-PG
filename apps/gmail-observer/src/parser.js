@@ -18,6 +18,52 @@ export const AUTHORIZED_BANK_EMAIL_DOMAINS = [
   'paytmbank.com'
 ];
 
+const HTML_TO_TEXT_MAX_CHARS = 500_000;
+
+/**
+ * Removes every <tag ...>...</tag> block (case-insensitive) with a linear scan. An unterminated
+ * block drops the rest of the input. Linear on purpose: this runs on every email in the mailbox,
+ * including hostile ones, so it must not use a backtracking pattern.
+ */
+function stripBlocks(html, tag) {
+  const lower = html.toLowerCase();
+  const open = '<' + tag;
+  const close = '</' + tag;
+  let out = '';
+  let i = 0;
+  for (;;) {
+    const start = lower.indexOf(open, i);
+    if (start < 0) { out += html.slice(i); break; }
+    out += html.slice(i, start) + ' ';
+    const end = lower.indexOf(close, start);
+    if (end < 0) break;
+    const gt = lower.indexOf('>', end);
+    if (gt < 0) break;
+    i = gt + 1;
+  }
+  return out;
+}
+
+/**
+ * Converts an HTML email body to plain text for parsing. Removes <style>/<script> blocks and
+ * comments, replaces tags with spaces, decodes the common entities (notably &nbsp;, which is how
+ * generated mail often separates "Order&nbsp;ID:&nbsp;..."), and collapses whitespace.
+ * @param {string} html
+ * @returns {string}
+ */
+export function htmlToText(html) {
+  const named = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", rupee: '₹' };
+  let text = String(html || '').slice(0, HTML_TO_TEXT_MAX_CHARS);
+  text = stripBlocks(stripBlocks(text.replace(/<!--[\s\S]*?-->/g, ' '), 'style'), 'script');
+  return text
+    .replace(/<[^<>]*>/g, ' ') // [^<>] keeps this linear: a stray '<' never rescans the rest of the text
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => { try { return String.fromCodePoint(parseInt(h, 16)); } catch { return ' '; } })
+    .replace(/&#(\d+);/g, (_, d) => { try { return String.fromCodePoint(Number(d)); } catch { return ' '; } })
+    .replace(/&([a-z]+);/gi, (m, n) => (Object.prototype.hasOwnProperty.call(named, n.toLowerCase()) ? named[n.toLowerCase()] : m))
+    .replace(/[\u00a0\s]+/g, ' ')
+    .trim();
+}
+
 /**
  * Redacts personal identifiers, bank account numbers, customer contact information,
  * and internal transaction references from ordinary operational logs.
