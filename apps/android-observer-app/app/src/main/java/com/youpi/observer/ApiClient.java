@@ -154,6 +154,14 @@ public class ApiClient {
     }
 
     public boolean sendObservation(long amountPaise, double amount, String bankRef, String senderVpa, String title, String text, String packageName) {
+        return sendObservation(amountPaise, amount, bankRef, senderVpa, title, text, packageName, 0L);
+    }
+
+    /**
+     * @param postTime the notification's own post time (epoch millis), or 0 when unknown. The server
+     *                 uses it to tell apart two payments from reference-less apps such as Paytm for Business.
+     */
+    public boolean sendObservation(long amountPaise, double amount, String bankRef, String senderVpa, String title, String text, String packageName, long postTime) {
         if (!isPaired()) return false;
 
         String deviceId = prefs.getString("device_id", null);
@@ -168,6 +176,9 @@ public class ApiClient {
             raw.put("text", text != null ? text : "");
             if (packageName != null && !packageName.isEmpty()) {
                 raw.put("package", packageName);
+            }
+            if (postTime > 0L) {
+                raw.put("postTime", postTime);
             }
 
             JSONObject json = new JSONObject();

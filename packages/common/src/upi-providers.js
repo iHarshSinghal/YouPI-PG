@@ -363,7 +363,11 @@ export const BANKING_AND_MESSAGING_PACKAGES = Object.freeze([
   'com.hdfcbank.payzapp',
   'com.bankofbaroda.mconnect',
   'com.infrasofttech.indianbank',
-  'com.fedmobile'
+  'com.fedmobile',
+  // Paytm for Business (merchant app): posts "received" notifications for payments to a merchant QR/VPA.
+  // It is an observation source only, never a customer payment app, so it is not in UPI_PROVIDERS.
+  // Package id confirmed from its Google Play listing id and third-party store pages.
+  'com.paytm.business'
 ]);
 
 /**

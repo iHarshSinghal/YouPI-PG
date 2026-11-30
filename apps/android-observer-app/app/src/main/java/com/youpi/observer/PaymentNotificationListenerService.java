@@ -41,6 +41,7 @@ public class PaymentNotificationListenerService extends NotificationListenerServ
         "com.msf.kbank.mobile",
         "com.myairtelapp",
         "com.nextbillion.groww",
+        "com.paytm.business",
         "com.phonepe.app",
         "com.samsung.android.messaging",
         "com.samsung.android.spay",
@@ -129,13 +130,14 @@ public class PaymentNotificationListenerService extends NotificationListenerServ
         final String finalTitle = title;
         final String finalTex = text;
         final String finalPkg = pkgName;
+        final long finalPostTime = sbn.getPostTime();
 
         Log.i(TAG, "Captured UPI credit notification: ₹" + amount + " UTR: " + bankRef + " from pkg: " + pkgName);
 
         new Thread(new Runnable() {
             @Override
             public void run() {
-                apiClient.sendObservation(amountPaise, finalAmount, finalBankRef, finalVpa, finalTitle, finalTex, finalPkg);
+                apiClient.sendObservation(amountPaise, finalAmount, finalBankRef, finalVpa, finalTitle, finalTex, finalPkg, finalPostTime);
             }
         }).start();
     }

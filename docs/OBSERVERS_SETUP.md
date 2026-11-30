@@ -98,6 +98,21 @@ The engine supports root domains and alert subdomains (e.g. `alerts.hdfcbank.net
 5. Tap **Pair with Merchant Gateway**. The device will receive its permanent `deviceId` and `signingKey` stored in `EncryptedSharedPreferences`.
 6. Grant Notification Listener Access in Android System Settings.
 
+### Paytm for Business notifications (no UTR)
+
+The merchant app **Paytm for Business** (`com.paytm.business`) shows `₹1.00 Received from <payer>` but sends no
+UTR. The observer app accepts its notifications, and the server derives a synthetic reference
+`PTMB-<hash>` from the notification itself (device, text and the printed "Received on ..." time, or the
+post time when none is printed). That reference only makes each notification count once; it is **not** a bank
+reference.
+
+- Applies to the exact package `com.paytm.business` only, and only to notifications that say *received* with an
+  amount. Requests, failures, refunds and look-alike packages are refused. Every other app still needs a real
+  12-digit reference.
+- It counts as an SMS-family source: together with a Gmail match it forms a **Dual Verification**. The order
+  is still `OBSERVED_SUCCESS` (not reconciled) until you confirm it.
+- The package list is compiled into the APK, so after this change you must install a freshly built APK.
+
 ### Binary Verification & Checksum
 Operators can verify the cryptographic integrity and authenticity of `youpi-sms-gateway.apk` before sideloading onto merchant Android devices:
 
