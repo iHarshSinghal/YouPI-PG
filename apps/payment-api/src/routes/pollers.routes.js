@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HttpServer } from '../server.js';
-import { ObservationNormalizer, BankSmsParser, BankEmailParser, generateQrSvg } from '@youpi/core';
+import { ObservationNormalizer, BankSmsParser, BankEmailParser, generateQrSvg, buildAndroidNotificationEvidence } from '@youpi/core';
 import { toRupeesString, toPaise, verifyHmac, resolveRuntimeUrls, resolveSecret, safeEqual, hasBearer, getObserverToken, isAllowedNotificationPackage } from '@youpi/common';
 import { isAdminRequest } from '../auth-guard.js';
 
@@ -511,7 +511,22 @@ export function registerPollerRoutes(server, ctx) {
     }
 
     // Check for raw SMS text inside body or rawNotification
-    const rawText = body.body || body.sms || body.rawSms || body.message || body.text || body.rawNotification?.text;
+    // Reference-less merchant apps (Paytm for Business) show the amount in the notification title and
+    // carry no UTR. For those packages, and only those, evaluate title + text and derive a stable
+    // synthetic reference so the notification can be attributed once and never re-used.
+    const notification = body.rawNotification && typeof body.rawNotification === 'object' ? body.rawNotification : null;
+    const evidence = notification
+      ? buildAndroidNotificationEvidence({
+        packageName: rawPkg,
+        title: notification.title,
+        text: notification.text,
+        deviceId,
+        postTime: notification.postTime,
+        observedAt: observedAt.getTime()
+      })
+      : null;
+    const rawText = body.body || body.sms || body.rawSms || body.message || body.text
+      || (evidence?.syntheticReference ? evidence.rawText : body.rawNotification?.text);
     if (!rawText || (typeof rawText === 'string' && !rawText.trim())) {
       HttpServer.json(res, 400, {
         accepted: false,
@@ -542,6 +557,9 @@ export function registerPollerRoutes(server, ctx) {
         amountPaise = toPaise(body.amount);
       } catch {}
     }
+
+    // No real bank reference anywhere: use the notification's own synthetic reference (if any).
+    if (!bankRef && evidence?.syntheticReference) bankRef = evidence.syntheticReference;
 
     // Evaluate through Security & Fraud Verification Pipeline for Android Ingest
     if (!ctx.pipeline) {
