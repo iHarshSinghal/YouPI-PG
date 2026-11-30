@@ -10,12 +10,34 @@ import { getCoinStoreWebhookSecret } from '@youpi/common';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-/** Security headers applied to every HTML response served by the store. */
+/**
+ * Origins the store page may embed in the youpi.js checkout modal iframe. In production the
+ * checkout portal is a different origin from the store, and without an explicit frame-src the
+ * `default-src 'self'` fallback blocks the iframe. Only the configured checkout origin is added.
+ */
+function checkoutFrameSources() {
+  const sources = new Set(["'self'"]);
+  for (const value of [process.env.BASE_CHECKOUT_URL, process.env.CHECKOUT_PUBLIC_URL]) {
+    try {
+      const url = new URL(String(value || ''));
+      if (url.protocol === 'https:' || url.protocol === 'http:') sources.add(url.origin);
+    } catch { /* unset or invalid: ignore */ }
+  }
+  return [...sources].join(' ');
+}
+
+/**
+ * Security headers applied to every HTML response served by the store.
+ * The CSP is a getter so it reads the environment when a response is built (the .env file is
+ * loaded after this module is evaluated); object spread evaluates it per response.
+ */
 const BASE_SECURITY_HEADERS = Object.freeze({
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'SAMEORIGIN',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
-  'Content-Security-Policy': "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'; object-src 'none'"
+  get 'Content-Security-Policy'() {
+    return `default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-src ${checkoutFrameSources()}; frame-ancestors 'self'; base-uri 'none'; form-action 'self'; object-src 'none'`;
+  }
 });
 
 /**

@@ -85,6 +85,21 @@ describe('Coin Top-Up Wallet Demo Store Integration Tests', () => {
     });
   }
 
+  test('CSP allows only the configured checkout origin as a frame source', async () => {
+    const previous = process.env.BASE_CHECKOUT_URL;
+    process.env.BASE_CHECKOUT_URL = 'https://pay.example.test/';
+    try {
+      const res = await request('/');
+      const csp = res.headers['content-security-policy'];
+      assert.match(csp, /frame-src 'self' https:\/\/pay\.example\.test;/);
+      assert.ok(!csp.includes('frame-src *'));
+      assert.match(csp, /frame-ancestors 'self'/);
+    } finally {
+      if (previous === undefined) delete process.env.BASE_CHECKOUT_URL;
+      else process.env.BASE_CHECKOUT_URL = previous;
+    }
+  });
+
   test('GET /health returns UP and initial balance', async () => {
     const res = await request('/health');
     assert.equal(res.status, 200);
